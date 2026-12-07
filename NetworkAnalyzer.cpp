@@ -3,31 +3,43 @@
 #include "ProtocolUtils.h"
 
 #include <iostream>
+#include <utility>
 
-void NetworkAnalyzer::addConnection(
-    const NetworkConnection& connection
-) {
+namespace {
 
-    // Create a copy for normalization    
-    NetworkConnection normalized = connection;
+void addToGraph(Graph& graph, const NetworkConnection& connection) {
+    graph.addNode(connection.sourceIP);
+    graph.addNode(connection.destinationIP);
+    if (connection.sourceIP != connection.destinationIP) {
+        graph.addEdge(connection.sourceIP, connection.destinationIP);
+    }
+}
 
-    normalized.protocol =
-        normalizeProtocol(connection.protocol);
+} // namespace
 
-    // Store the normalized traffic record
-    connections.push_back(normalized);
+void NetworkAnalyzer::addConnection(const NetworkConnection& connection) {
+    appendConnection(connection);
+}
 
-    //Add source and destination IPs to the graph
-    communicationGraph.addNode(normalized.sourceIP);
-    communicationGraph.addNode(normalized.destinationIP);
+void NetworkAnalyzer::appendConnection(NetworkConnection connection) {
+    connection.protocol = normalizeProtocol(std::move(connection.protocol));
+    connections.push_back(std::move(connection));
+    addToGraph(communicationGraph, connections.back());
+}
 
-    //Add and undirected edge between source and destination IPs if they are different
-    if (normalized.sourceIP != normalized.destinationIP) {
-        communicationGraph.addEdge(
-            normalized.sourceIP,
-            normalized.destinationIP
-        );
-    
+void NetworkAnalyzer::addConnections(std::vector<NetworkConnection> records) {
+    if (connections.empty()) {
+        Graph graph;
+        for (auto& record : records) {
+            record.protocol = normalizeProtocol(std::move(record.protocol));
+            addToGraph(graph, record);
+        }
+        communicationGraph = std::move(graph);
+        connections = std::move(records);
+        return;
+    }
+    for (auto& record : records) {
+        appendConnection(std::move(record));
     }
 }
 

@@ -1,11 +1,14 @@
 
 #pragma once
 
+#include "Timestamp.h"
+
+#include <optional>
 #include <string>
 #include <cstdint>
 
 struct NetworkConnection {
-    std::string timestamp;
+    std::string timestamp; // Original timestamp field from the evidence.
 
     std::string sourceIP;
     std::string destinationIP;
@@ -20,4 +23,7 @@ struct NetworkConnection {
     std::uint64_t originatorBytes = 0;
     std::uint64_t responderBytes = 0;
     std::string connectionState;
+
+    // Readers set this during validation. Programmatic records may leave it unset.
+    std::optional<UtcInstant> timestampUtc = std::nullopt;
 };

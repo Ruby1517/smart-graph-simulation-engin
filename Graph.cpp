@@ -14,9 +14,7 @@ Graph::Graph() : adjacencyList{} {
 
 // Add a node
 void Graph::addNode(const std::string& node) {
-    if (!hasNode(node)) {
-        adjacencyList.insert({node, {}});
-    }
+    adjacencyList.try_emplace(node);
 }
 
 // Check whether a node exists
@@ -29,7 +27,9 @@ void Graph::addEdge(
     const std::string& from,
     const std::string& to
 ) {
-    if (!hasNode(from) || !hasNode(to)) {
+    const auto fromNode = adjacencyList.find(from);
+    const auto toNode = adjacencyList.find(to);
+    if (fromNode == adjacencyList.end() || toNode == adjacencyList.end()) {
         throw std::invalid_argument("Both nodes must exist");
     }
 
@@ -37,15 +37,14 @@ void Graph::addEdge(
         throw std::invalid_argument("Self-loops are not allowed");
     }
 
-    auto& neighborsFrom = adjacencyList.at(from);
-    auto& neighborsTo = adjacencyList.at(to);
+    auto& neighborsFrom = fromNode->second;
+    auto& neighborsTo = toNode->second;
 
-    // Prevent duplicate edges
-    if (std::find(
-            neighborsFrom.begin(),
-            neighborsFrom.end(),
-            to
-        ) != neighborsFrom.end()) {
+    // Edges are symmetric, so check the shorter list for duplicates.
+    const bool fromIsShorter = neighborsFrom.size() <= neighborsTo.size();
+    const auto& neighbors = fromIsShorter ? neighborsFrom : neighborsTo;
+    const auto& otherNode = fromIsShorter ? to : from;
+    if (std::find(neighbors.begin(), neighbors.end(), otherNode) != neighbors.end()) {
         return;
     }
 

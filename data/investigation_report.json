@@ -1,0 +1,145 @@
+{
+  "data_quality_warnings": [
+    {
+      "code": "geographic_coverage_incomplete",
+      "message": "Geographic summaries exclude records without two located endpoints."
+    }
+  ],
+  "evidence": {
+    "sources": [
+      {
+        "filename": "data/network_traffic.csv",
+        "imported_records": 10,
+        "integrity_warnings": [],
+        "sha256": "4caac814883b9bacc3c783664e35d6190a9d52cb694a1e6ab3865eb5ac5a463e",
+        "snapshot": {
+          "capture_finished_at_utc": "2026-11-26T08:11:02Z",
+          "capture_started_at_utc": "2026-11-26T08:11:02Z",
+          "id": "smart-graph-evidence-VhflDUsp",
+          "size_bytes": 718
+        }
+      },
+      {
+        "filename": "data/sample_conn.log",
+        "imported_records": 5,
+        "integrity_warnings": [],
+        "sha256": "e7e857b6831efd93dcc52f389f00e469058839d966610479630552501077757b",
+        "snapshot": {
+          "capture_finished_at_utc": "2026-11-26T08:11:02Z",
+          "capture_started_at_utc": "2026-11-26T08:11:02Z",
+          "id": "smart-graph-evidence-WfZSqCc3",
+          "size_bytes": 581
+        }
+      }
+    ],
+    "total_imported_records": 15
+  },
+  "forensic_limitations": [
+    {
+      "code": "overlapping_observations",
+      "message": "CSV and Zeek observations may overlap. Duplicate evidence has not been reconciled."
+    },
+    {
+      "code": "possible_port_scans",
+      "message": "Alerts indicate patterns requiring investigation, not confirmed malicious activity."
+    },
+    {
+      "code": "synthetic_geography",
+      "message": "Geographic coordinates are synthetic and do not represent verified IP locations."
+    },
+    {
+      "code": "live_source_capture",
+      "message": "Source-change detection is best effort. A live file can change during capture."
+    },
+    {
+      "code": "observation_time_basis",
+      "message": "Alert times retain the analyzer's observation strings. Source time zones may be unspecified."
+    }
+  ],
+  "generated_at_utc": "2026-11-26T08:11:02Z",
+  "geography": {
+    "coordinates_are_synthetic": true,
+    "traffic_summaries": [
+      {
+        "bytes": 2048,
+        "destination_ip": "192.168.1.20",
+        "records": 1,
+        "source_ip": "192.168.1.10"
+      },
+      {
+        "bytes": 1024,
+        "destination_ip": "192.168.1.30",
+        "records": 1,
+        "source_ip": "192.168.1.10"
+      },
+      {
+        "bytes": 4096,
+        "destination_ip": "192.168.1.10",
+        "records": 1,
+        "source_ip": "192.168.1.20"
+      },
+      {
+        "bytes": 512,
+        "destination_ip": "192.168.1.20",
+        "records": 1,
+        "source_ip": "192.168.1.40"
+      },
+      {
+        "bytes": 1024,
+        "destination_ip": "192.168.1.30",
+        "records": 1,
+        "source_ip": "192.168.1.40"
+      }
+    ],
+    "unmapped_records": 10
+  },
+  "port_scan_alerts": [
+    {
+      "destination_ip": "192.168.1.20",
+      "distinct_ports": 5,
+      "first_seen": "2026-11-04 10:32:00",
+      "last_seen": "2026-11-04 10:32:04",
+      "source_ip": "192.168.1.50"
+    }
+  ],
+  "schema_version": 1,
+  "traffic": {
+    "destination_port_counts": [
+      {
+        "port": 21,
+        "records": 2
+      },
+      {
+        "port": 22,
+        "records": 3
+      },
+      {
+        "port": 23,
+        "records": 2
+      },
+      {
+        "port": 80,
+        "records": 3
+      },
+      {
+        "port": 443,
+        "records": 4
+      },
+      {
+        "port": 51524,
+        "records": 1
+      }
+    ],
+    "protocol_counts": {
+      "TCP": 15
+    },
+    "source_ip_counts": {
+      "192.168.1.10": 2,
+      "192.168.1.20": 1,
+      "192.168.1.40": 2,
+      "192.168.1.50": 10
+    },
+    "total_bytes": 9344,
+    "total_records": 15
+  }
+}

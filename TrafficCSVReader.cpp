@@ -2,72 +2,62 @@
 #include "TrafficCSVReader.h"
 #include "EvidenceSnapshot.h"
 
-#include <algorithm>
+#include <array>
+#include <charconv>
 #include <cstdint>
 #include <fstream>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 
-// Validate and convert an unsigned numeric field
-std::uint64_t parseUnsigned(
-    const std::string& text,
-    const std::string& fieldName
-) {
-    if (text.empty() ||
-        !std::all_of(
-            text.begin(),
-            text.end(),
-            [](unsigned char c) {
-                return c >= '0' && c <= '9';
-            }
-        )) {
+using Fields = std::array<std::string_view, 7>;
+
+std::uint64_t parseUnsigned(std::string_view text, const char* fieldName) {
+    std::uint64_t value = 0;
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, value);
+    if (result.ptr != end || result.ec == std::errc::invalid_argument) {
         throw std::invalid_argument(
-            "Invalid numeric field: " + fieldName +
-            " (value: " + text + ")"
+            std::string("Invalid numeric field: ") + fieldName +
+            " (value: " + std::string(text) + ")"
         );
     }
-
-    std::size_t position = 0;
-    auto value = std::stoull(text, &position);
-
-    if (position != text.size()) {
-        throw std::invalid_argument(
-            "Unexpected characters in: " + fieldName
-        );
+    if (result.ec == std::errc::result_out_of_range) {
+        throw std::out_of_range(std::string("Numeric field out of range: ") + fieldName);
     }
-
-    return static_cast<std::uint64_t>(value);
+    return value;
 }
 
-// Split a simple CSV row into fields
-std::vector<std::string> splitCSV(
-    const std::string& line
-) {
-    std::vector<std::string> fields;
-    std::stringstream stream(line);
-    std::string field;
-
-    while (std::getline(stream, field, ',')) {
-        fields.push_back(field);
+// Views remain valid until the reader advances to the next line.
+Fields splitCSV(std::string_view line) {
+    Fields fields;
+    std::size_t count = 0;
+    std::size_t start = 0;
+    while (true) {
+        const auto comma = line.find(',', start);
+        if (count < fields.size()) {
+            fields[count] = line.substr(start, comma - start);
+        }
+        ++count;
+        if (comma == std::string_view::npos) {
+            break;
+        }
+        start = comma + 1;
     }
-
-    // Preserve an empty final column
-    if (!line.empty() && line.back() == ',') {
-        fields.push_back("");
+    if (count != fields.size()) {
+        throw std::runtime_error(
+            "Expected exactly 7 CSV columns, found " + std::to_string(count)
+        );
     }
-
     return fields;
 }
 
-// Check that required text fields are present
-void validateRequiredFields(
-    const std::vector<std::string>& fields
-) {
+void validateRequiredFields(const Fields& fields) {
     if (fields[0].empty()) {
         throw std::invalid_argument(
             "Timestamp cannot be empty"
@@ -165,17 +155,7 @@ TrafficCSVReader::readStream(std::istream& file, const std::string& filename) {
         }
 
         try {
-            // Split the row into columns
-            auto fields = splitCSV(line);
-
-            if (fields.size() != 7) {
-                throw std::runtime_error(
-                    "Expected exactly 7 CSV columns, found " +
-                    std::to_string(fields.size())
-                );
-            }
-
-            // Validate required text fields
+            const auto fields = splitCSV(line);
             validateRequiredFields(fields);
 
             // Parse numeric values
@@ -209,6 +189,7 @@ TrafficCSVReader::readStream(std::istream& file, const std::string& filename) {
             NetworkConnection connection{};
 
             connection.timestamp = fields[0];
+            connection.timestampUtc = parseCsvTimestamp(fields[0]);
             connection.sourceIP = fields[1];
             connection.destinationIP = fields[2];
 

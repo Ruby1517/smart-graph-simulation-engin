@@ -1,0 +1,7 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#fields	ts	id.orig_h	id.resp_h	query	qtype	qtype_name	rcode	rcode_name	answers	TTLs
+1767225600	192.0.2.10	192.0.2.53	missing0.lab.test	1	A	3	NXDOMAIN	-	-
+1767225601.1234567890	192.0.2.10	192.0.2.53	missing1.lab.test	1	A	3	NXDOMAIN	-	-

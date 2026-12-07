@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -152,7 +153,20 @@ int main() {
         assert(rejectsCSV(reader, file));
         std::cout << "PASS: Empty file rejected\n";
 
-        // Test 10: Nonexistent file
+        const std::string numericPrefix =
+            "2026-11-04 10:30:00,192.168.1.10,192.168.1.20,00000,65535,TCP,";
+        writeCSV(file, header + numericPrefix + "18446744073709551615\r\n");
+        const auto limits = reader.readFile(file.string());
+        assert(limits.size() == 1);
+        assert(limits[0].sourcePort == 0 && limits[0].destinationPort == 65535);
+        assert(limits[0].bytesTransferred == std::numeric_limits<std::uint64_t>::max());
+
+        for (const std::string value : {"18446744073709551616", "+1", " 1", "1 ", "", "1,"}) {
+            writeCSV(file, header + numericPrefix + value + '\n');
+            assert(rejectsCSV(reader, file));
+        }
+
+        // Nonexistent file
         fs::remove(file);
 
         assert(rejectsCSV(reader, file));

@@ -3,11 +3,8 @@
 #include "EvidenceSnapshot.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
-#include <ctime>
 #include <fstream>
-#include <iomanip>
 #include <limits>
 #include <map>
 #include <sstream>
@@ -70,43 +67,6 @@ std::uint16_t parsePort(const std::string& value) {
     }
 
     return static_cast<std::uint16_t>(port);
-}
-
-std::string formatTimestamp(const std::string& value) {
-    std::size_t consumed = 0;
-    double seconds = std::stod(value, &consumed);
-
-    if (consumed != value.size() ||
-        !std::isfinite(seconds) ||
-        seconds < 0 ||
-        seconds > static_cast<double>(
-            std::numeric_limits<std::time_t>::max())) {
-        throw std::invalid_argument(
-            "Invalid Zeek timestamp"
-        );
-    }
-
-    std::time_t timestamp =
-        static_cast<std::time_t>(seconds);
-
-    std::tm utc{};
-
-#if defined(_WIN32)
-    if (gmtime_s(&utc, &timestamp) != 0) {
-        throw std::runtime_error("UTC conversion failed");
-    }
-#else
-    if (gmtime_r(&timestamp, &utc) == nullptr) {
-        throw std::runtime_error("UTC conversion failed");
-    }
-#endif
-
-    std::ostringstream output;
-    output << std::put_time(
-        &utc, "%Y-%m-%d %H:%M:%S"
-    );
-
-    return output.str();
 }
 
 } // namespace
@@ -215,8 +175,8 @@ ZeekLogReader::readStream(std::istream& file) {
 
             NetworkConnection connection{};
 
-            connection.timestamp =
-                formatTimestamp(get("ts"));
+            connection.timestamp = get("ts");
+            connection.timestampUtc = parseZeekTimestamp(connection.timestamp);
 
             connection.sourceIP = get("id.orig_h");
             connection.destinationIP = get("id.resp_h");

@@ -18,16 +18,25 @@ add_library(graph_core
     Graph.cpp
     NetworkAnalyzer.cpp
     TrafficCSVReader.cpp
+    Timestamp.cpp
     PortScanDetector.cpp
     ZeekLogReader.cpp
+    DnsReader.cpp
+    DnsAnalysis.cpp
     GeoAnalyzer.cpp
     InvestigationReport.cpp
+    InvestigationReportJSON.cpp
+    InvestigationRunner.cpp
     EvidenceHasher.cpp
     EvidenceSnapshot.cpp
 )
 
 target_include_directories(graph_core
     PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_include_directories(graph_core SYSTEM
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party
 )
 
 target_link_libraries(graph_core
@@ -50,10 +59,24 @@ target_link_libraries(graph
     PRIVATE graph_core
 )
 
+target_compile_definitions(graph PRIVATE GRAPH_VERSION="${PROJECT_VERSION}")
+install(TARGETS graph RUNTIME DESTINATION bin)
+
+add_executable(traffic_benchmark EXCLUDE_FROM_ALL benchmarks/traffic_benchmark.cpp)
+target_link_libraries(traffic_benchmark PRIVATE graph_core)
+
 # Enable automated testing
 include(CTest)
 
 if(BUILD_TESTING)
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+    add_test(
+        NAME GraphCLI
+        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_cli.py"
+                $<TARGET_FILE:graph> ${PROJECT_VERSION}
+    )
+
     add_executable(test_port_scan
         tests/test_port_scan.cpp
     )
@@ -66,6 +89,18 @@ if(BUILD_TESTING)
         NAME PortScanDetection
         COMMAND test_port_scan
     )
+
+    add_executable(test_port_scan_regression tests/test_port_scan_regression.cpp)
+    target_link_libraries(test_port_scan_regression PRIVATE graph_core)
+    add_test(NAME PortScanRegression COMMAND test_port_scan_regression)
+
+    add_executable(test_dns tests/test_dns.cpp)
+    target_link_libraries(test_dns PRIVATE graph_core)
+    add_test(NAME DNSAnalysis COMMAND test_dns "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/dns")
+
+    add_executable(test_timestamp tests/test_timestamp.cpp)
+    target_link_libraries(test_timestamp PRIVATE graph_core)
+    add_test(NAME TimestampValidation COMMAND test_timestamp)
 
     add_executable(test_csv_reader
         tests/test_csv_reader.cpp
@@ -104,6 +139,20 @@ if(BUILD_TESTING)
     add_test(
         NAME InvestigationReportValidation
         COMMAND test_investigation_report
+    )
+
+    add_executable(test_investigation_report_json
+        tests/test_investigation_report_json.cpp
+    )
+
+    target_link_libraries(test_investigation_report_json PRIVATE graph_core)
+    target_include_directories(test_investigation_report_json SYSTEM
+        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party
+    )
+
+    add_test(
+        NAME InvestigationReportJSONValidation
+        COMMAND test_investigation_report_json
     )
 
     add_executable(test_evidence_hasher

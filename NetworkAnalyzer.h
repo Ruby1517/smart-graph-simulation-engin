@@ -15,6 +15,7 @@ class NetworkAnalyzer {
 private:
     Graph communicationGraph;
     std::vector<NetworkConnection> connections;
+    void appendConnection(NetworkConnection connection);
 
 public:
 
@@ -31,6 +32,7 @@ public:
     destinationPortCounts() const;
 
     void addConnection(const NetworkConnection& connection);
+    void addConnections(std::vector<NetworkConnection> records);
 
     void printConnections() const;
 

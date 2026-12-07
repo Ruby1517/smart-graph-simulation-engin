@@ -1,0 +1,6 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#fields	ts	id.orig_h	id.resp_h	query	qtype	qtype_name	rcode	rcode_name	answers	TTLs
+1767225620	192.0.2.10	192.0.2.53	host0.branch.test	1	-	0	-	198.51.100.5	nan

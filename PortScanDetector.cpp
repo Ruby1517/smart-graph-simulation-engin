@@ -2,43 +2,35 @@
 #include "PortScanDetector.h"
 
 #include <algorithm>
-#include <ctime>
-#include <iomanip>
-#include <map>
-#include <set>
-#include <sstream>
+#include <functional>
+#include <limits>
 #include <stdexcept>
+#include <string_view>
+#include <tuple>
+#include <unordered_map>
 #include <utility>
 
 namespace {
 
-std::time_t parseTimestamp(const std::string& timestamp) {
-    std::tm time{};
-
-    std::istringstream stream(timestamp);
-    stream >> std::get_time(&time, "%Y-%m-%d %H:%M:%S");
-
-    if (stream.fail()) {
-        throw std::invalid_argument(
-            "Invalid timestamp: " + timestamp
-        );
-    }
-
-    stream >> std::ws;
-    if (!stream.eof()) {
-        throw std::invalid_argument(
-            "Unexpected timestamp content: " + timestamp
-        );
-    }
-
-    time.tm_isdst = -1;
-    return std::mktime(&time);
+bool outsideWindow(UtcInstant start, UtcInstant end, int windowSeconds) {
+    const auto seconds = end.seconds - start.seconds;
+    return seconds > windowSeconds ||
+           (seconds == windowSeconds && end.nanoseconds > start.nanoseconds);
 }
 
 struct TimedPort {
-    std::time_t timestamp;
-    std::uint16_t port;
-    std::string originalTimestamp;
+    UtcInstant timestamp;
+    const NetworkConnection* connection;
+};
+
+using HostPair = std::pair<std::string_view, std::string_view>;
+
+struct HostPairHash {
+    std::size_t operator()(const HostPair& pair) const noexcept {
+        const std::hash<std::string_view> hash;
+        const auto source = hash(pair.first);
+        return source ^ (hash(pair.second) + 0x9e3779b9U + (source << 6) + (source >> 2));
+    }
 };
 
 } // namespace
@@ -59,73 +51,75 @@ std::vector<PortScanAlert> PortScanDetector::detect(
     const std::vector<NetworkConnection>& connections
 ) const {
 
-    using HostPair = std::pair<std::string, std::string>;
-
-    std::map<HostPair, std::vector<TimedPort>> groups;
+    std::unordered_map<HostPair, std::vector<TimedPort>, HostPairHash> groups;
 
     // Group traffic by source and destination
     for (const auto& connection : connections) {
         groups[{connection.sourceIP, connection.destinationIP}]
             .push_back({
-                parseTimestamp(connection.timestamp),
-                connection.destinationPort,
-                connection.timestamp
+                connection.timestampUtc ? *connection.timestampUtc
+                                        : parseCsvTimestamp(connection.timestamp),
+                &connection
             });
     }
 
     std::vector<PortScanAlert> alerts;
+    constexpr auto portCount = std::size_t{1} + std::numeric_limits<std::uint16_t>::max();
+    if (portThreshold > portCount || connections.size() < portThreshold) {
+        return alerts;
+    }
+    std::vector<std::size_t> occurrences(portCount);
 
     for (auto& [pair, events] : groups) {
+        if (events.size() < portThreshold) {
+            continue;
+        }
 
         std::sort(
             events.begin(),
             events.end(),
             [](const TimedPort& a, const TimedPort& b) {
+                // Both pointers refer to this input vector; use record order for tied instants.
+                if (a.timestamp == b.timestamp) return a.connection < b.connection;
                 return a.timestamp < b.timestamp;
             }
         );
 
-        // Check each possible starting event
-        for (std::size_t i = 0; i < events.size(); ++i) {
-
-            std::set<std::uint16_t> ports;
-            std::size_t last = i;
-
-            for (std::size_t j = i; j < events.size(); ++j) {
-
-                double elapsed = std::difftime(
-                    events[j].timestamp,
-                    events[i].timestamp
-                );
-
-                if (elapsed > windowSeconds) {
-                    break;
-                }
-
-                ports.insert(events[j].port);
-                last = j;
-
-                if (ports.size() >= portThreshold) {
-                    alerts.push_back({
-                        pair.first,
-                        pair.second,
-                        ports.size(),
-                        events[i].originalTimestamp,
-                        events[last].originalTimestamp
-                    });
-
-                    break;
-                }
+        std::size_t first = 0;
+        std::size_t next = 0;
+        std::size_t distinctPorts = 0;
+        while (next < events.size()) {
+            const auto& event = events[next];
+            while (first < next &&
+                   outsideWindow(events[first].timestamp, event.timestamp, windowSeconds)) {
+                const auto expiredPort = events[first++].connection->destinationPort;
+                distinctPorts -= --occurrences[expiredPort] == 0;
             }
-
-            // One alert per source/destination pair
-            if (!alerts.empty() &&
-                alerts.back().sourceIP == pair.first &&
-                alerts.back().destinationIP == pair.second) {
+            distinctPorts += occurrences[event.connection->destinationPort]++ == 0;
+            ++next;
+            if (distinctPorts == portThreshold) {
+                // The earliest qualifying end also contains the earliest qualifying start.
+                alerts.push_back({
+                    std::string(pair.first),
+                    std::string(pair.second),
+                    distinctPorts,
+                    events[first].connection->timestamp,
+                    event.connection->timestamp,
+                    formatUtcTimestamp(events[first].timestamp),
+                    formatUtcTimestamp(event.timestamp)
+                });
                 break;
             }
         }
+        // Reset only the counters still in use before processing the next pair.
+        for (; first < next; ++first) {
+            --occurrences[events[first].connection->destinationPort];
+        }
     }
 
+    // Emit the same lexicographic pair order as the original ordered groups.
+    std::sort(alerts.begin(), alerts.end(), [](const PortScanAlert& a, const PortScanAlert& b) {
+        return std::tie(a.sourceIP, a.destinationIP) < std::tie(b.sourceIP, b.destinationIP);
+    });
     return alerts;
 }

@@ -13,6 +13,8 @@ struct PortScanAlert {
     std::size_t uniquePorts;
     std::string firstSeen;
     std::string lastSeen;
+    std::string firstSeenUtc{};
+    std::string lastSeenUtc{};
 };
 
 class PortScanDetector {

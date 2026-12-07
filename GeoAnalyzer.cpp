@@ -172,6 +172,7 @@ void GeoAnalyzer::exportGeoJSON(
 
     file << "\n  ]\n}\n";
 
+    file.close();
     if (!file) {
         throw std::runtime_error(
             "Failed to write GeoJSON file"
@@ -268,6 +269,7 @@ void GeoAnalyzer::exportCommunicationGeoJSON(
 
     file << "\n  ]\n}\n";
 
+    file.close();
     if (!file) {
         throw std::runtime_error(
             "Failed to write communication GeoJSON"
@@ -398,6 +400,7 @@ void GeoAnalyzer::exportAggregatedGeoJSON(
 
     file << "\n  ]\n}\n";
 
+    file.close();
     if (!file) {
         throw std::runtime_error(
             "Failed to write aggregated GeoJSON"
