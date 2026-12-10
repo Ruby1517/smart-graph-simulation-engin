@@ -19,7 +19,7 @@ std::string EvidenceHasher::sha256(const std::string& filename) {
 }
 
 EvidenceHasher::Result EvidenceHasher::hash(
-    std::FILE* source, const std::string& filename, std::FILE* destination
+    std::FILE* source, const std::string& filename, std::FILE* destination, std::uintmax_t maximumBytes
 ) {
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> context(
         EVP_MD_CTX_new(), EVP_MD_CTX_free
@@ -36,6 +36,9 @@ EvidenceHasher::Result EvidenceHasher::hash(
             throw std::runtime_error("Cannot read evidence file: " + filename);
         }
 
+        if (bytesRead > maximumBytes - sizeBytes) {
+            throw std::runtime_error("Evidence exceeds the snapshot byte limit: " + filename);
+        }
         if (destination && bytesRead > 0 &&
             std::fwrite(buffer.data(), 1, bytesRead, destination) != bytesRead) {
             throw std::runtime_error("Cannot write evidence snapshot for: " + filename);

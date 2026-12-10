@@ -4,11 +4,13 @@
 
 #include <fstream>
 #include <memory>
+#include <limits>
 #include <string>
 
 class EvidenceSnapshot {
 public:
-    explicit EvidenceSnapshot(const std::string& filename);
+    explicit EvidenceSnapshot(const std::string& filename,
+                              std::uintmax_t maximumBytes = std::numeric_limits<std::uintmax_t>::max());
     ~EvidenceSnapshot();
 
     EvidenceSnapshot(const EvidenceSnapshot&) = delete;

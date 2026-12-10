@@ -1,0 +1,10 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#fields	ts	id	fingerprint	certificate.subject	certificate.issuer	certificate.serial	certificate.not_valid_before	certificate.not_valid_after	certificate.key_type	certificate.key_alg	certificate.key_length	certificate.sig_alg	san.dns	san.ip	san.uri	san.email
+1767225615	Fedge	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	CN=<em>Recorded certificate</em>	CN=Lab CA	01	1767225610	1767225615	rsa	rsaEncryption	2048	sha256WithRSAEncryption	web.example.test,*.example.test	198.51.100.80	-	-
+1767225615	-	bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb	CN=Shared hosting	CN=Lab CA	02	2025-12-01T00:00:00Z	2026-02-01T00:00:00Z	rsa	rsaEncryption	2048	sha256WithRSAEncryption	web.example.test,*.example.test	198.51.100.80	-	-
+1767225615	FSelf	cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc	CN=Self test	CN=Self test	03	1767225595	1767225700	rsa	rsaEncryption	2048	sha256WithRSAEncryption	web.example.test,*.example.test	198.51.100.80	-	-
+1767225615	FConflict	dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd	CN=Repeated identity	CN=Lab CA	04	1767225595	1767225700	rsa	rsaEncryption	2048	sha256WithRSAEncryption	web.example.test,*.example.test	198.51.100.80	-	-
+1767225615	FConflictDuplicate	dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd	CN=Repeated identity	CN=Lab CA	04	1767225595	1767225700	rsa	rsaEncryption	2048	sha256WithRSAEncryption	web.example.test,*.example.test	198.51.100.80	-	-

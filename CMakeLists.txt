@@ -23,6 +23,14 @@ add_library(graph_core
     ZeekLogReader.cpp
     DnsReader.cpp
     DnsAnalysis.cpp
+    ZeekTsv.cpp
+    HttpReader.cpp
+    HttpAnalysis.cpp
+    CorrelationEngine.cpp
+    CorrelationReport.cpp
+    TlsReader.cpp
+    TlsAnalysis.cpp
+    TlsReport.cpp
     GeoAnalyzer.cpp
     InvestigationReport.cpp
     InvestigationReportJSON.cpp
@@ -65,6 +73,12 @@ install(TARGETS graph RUNTIME DESTINATION bin)
 add_executable(traffic_benchmark EXCLUDE_FROM_ALL benchmarks/traffic_benchmark.cpp)
 target_link_libraries(traffic_benchmark PRIVATE graph_core)
 
+add_executable(correlation_benchmark EXCLUDE_FROM_ALL benchmarks/correlation_benchmark.cpp)
+target_link_libraries(correlation_benchmark PRIVATE graph_core)
+
+add_executable(tls_benchmark EXCLUDE_FROM_ALL benchmarks/tls_benchmark.cpp)
+target_link_libraries(tls_benchmark PRIVATE graph_core)
+
 # Enable automated testing
 include(CTest)
 
@@ -97,6 +111,18 @@ if(BUILD_TESTING)
     add_executable(test_dns tests/test_dns.cpp)
     target_link_libraries(test_dns PRIVATE graph_core)
     add_test(NAME DNSAnalysis COMMAND test_dns "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/dns")
+
+    add_executable(test_http tests/test_http.cpp)
+    target_link_libraries(test_http PRIVATE graph_core)
+    add_test(NAME HTTPAnalysis COMMAND test_http "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/http")
+
+    add_executable(test_correlation tests/test_correlation.cpp)
+    target_link_libraries(test_correlation PRIVATE graph_core)
+    add_test(NAME EvidenceCorrelation COMMAND test_correlation)
+
+    add_executable(test_tls tests/test_tls.cpp)
+    target_link_libraries(test_tls PRIVATE graph_core)
+    add_test(NAME TLSForensics COMMAND test_tls "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/tls")
 
     add_executable(test_timestamp tests/test_timestamp.cpp)
     target_link_libraries(test_timestamp PRIVATE graph_core)

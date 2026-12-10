@@ -49,7 +49,11 @@ export const reportSchema = z.object({
     destination_port_counts: z.array(z.object({ port, records: count })),
   }),
   port_scan_alerts: z.array(alertSchema),
+  tls: z.object({ total_records: count }).optional(),
+  certificates: z.object({ total_records: count }).optional(),
+  correlation: z.object({ total_events: count }).optional(),
   dns: z.object({ total_records: count }).optional(),
+  http: z.object({ total_records: count }).optional(),
   geography: z.object({
     status: z.literal('unknown').optional(),
     coordinates_are_synthetic: z.boolean(),

@@ -1,5 +1,7 @@
 
 #include "InvestigationReport.h"
+#include "CorrelationReport.h"
+#include "TlsReport.h"
 
 #include <ctime>
 #include <fstream>
@@ -51,6 +53,48 @@ void writeDnsSummary(std::ostream& file, const DnsAnalysis& dns) {
              << " | Example source lines:";
         for (const auto line : finding.lines) file << ' ' << line;
         file << "\n    Possible benign explanation: " << finding.benign << '\n';
+    }
+}
+
+void writeHttpSummary(std::ostream& file, const HttpAnalysis& http) {
+    const auto& settings = http.settings;
+    file << "\nHTTP INVESTIGATION\n"
+         << "Observations: " << http.observations.size() << '\n'
+         << "Source: first entry in Evidence Sources. References are physical line numbers.\n"
+         << "Inclusive UTC window (seconds): " << settings.window << '\n'
+         << "User-Agent baseline (known values): " << settings.agentBaseline << '\n'
+         << "Period tolerance (milliseconds): " << settings.toleranceMs << '\n';
+    for (const auto& [label, counts] : {
+        std::pair{"Methods", &http.methods}, std::pair{"Status codes", &http.statuses},
+        std::pair{"User-Agents", &http.agents}, std::pair{"Domains", &http.domains},
+        std::pair{"URIs", &http.uris}, std::pair{"Originators", &http.hosts}
+    }) {
+        file << label << ":\n";
+        for (const auto& [name, count] : *counts) file << "  " << name << ": " << count << '\n';
+    }
+    for (const auto& [label, stats] : {std::pair{"Request", &http.request}, std::pair{"Response", &http.response}}) {
+        file << label << " body bytes: " << stats->bytes << " (" << stats->known << " known, " << stats->zero
+             << " zero, " << stats->missing << " unavailable)\n";
+    }
+    file << "Requests per UTC minute:\n";
+    for (const auto& [time, count] : http.minutes) file << "  " << formatUtcTimestamp(time) << ": " << count << '\n';
+    file << "Investigative indicators: " << http.findings.size() << '\n' << httpLimitations << '\n';
+    for (const auto& finding : http.findings) {
+        file << "  " << finding.rule << " | Originator " << finding.source;
+        if (!finding.target.empty()) file << " | " << finding.target;
+        if (!finding.uri.empty()) file << " | " << finding.uri;
+        if (!finding.agent.empty()) file << " | " << finding.agent;
+        file << " | " << finding.value << ' ' << finding.metric << " (threshold " << finding.comparison << ' '
+             << finding.threshold << ")\n"
+             << "    UTC: " << formatUtcTimestamp(finding.first) << " to " << formatUtcTimestamp(finding.last)
+             << " | Example source lines:";
+        for (const auto line : finding.lines) file << ' ' << line;
+        file << "\n    Limitation: " << finding.limitation
+             << "\n    Possible benign explanation: " << finding.benign << '\n';
+    }
+    file << "Zeek UIDs by source line:\n";
+    for (const auto& row : http.observations) {
+        if (!row.uid.empty()) file << "  " << row.line << ": " << row.uid << '\n';
     }
 }
 
@@ -180,12 +224,15 @@ void InvestigationReport::exportText(
     file << "Total imported evidence records: "
          << totalImported << '\n';
 
-    if (totalImported != analyzer.connectionCount() + (options.dns ? options.dns->observations.size() : 0)) {
+    if (totalImported != analyzer.connectionCount() + options.protocolRecords()) {
         file << "WARNING: Evidence record counts do not match "
              << "the analyzer's record count.\n";
     }
 
     if (options.dns) writeDnsSummary(file, *options.dns);
+    if (options.http) writeHttpSummary(file, *options.http);
+    if (options.tls && (options.tls->hasSessions || options.tls->hasCertificates)) writeTlsReport(file, *options.tls);
+    if (options.correlation) writeCorrelationText(file, *options.correlation);
 
     file << "\nANALYSIS NOTES\n";
     file << "--------------\n";
@@ -198,7 +245,7 @@ void InvestigationReport::exportText(
     file << "CSV and Zeek observations may overlap; "
          << "duplicate evidence has not been reconciled.\n";
 
-    if (options.scanSettings || options.dns) {
+    if (options.scanSettings || options.dns || options.http) {
         file << "Source-change detection is best effort. A live file can change during capture.\n";
     }
     file.close();

@@ -261,3 +261,23 @@ dd { margin: 0; overflow-wrap: anywhere; }
   .history-actions { justify-content: flex-start; }
   .topbar-actions { flex-shrink: 1; flex-wrap: wrap; justify-content: flex-end; }
 }
+
+.http-evidence { overflow-wrap: anywhere; min-width: 8rem; }
+.http-evidence .source-time { white-space: normal; }
+
+.correlation-views { display: flex; flex-wrap: wrap; gap: .65rem; }
+.investigation-mode { margin-bottom: 1rem; }
+.investigation-form .source-fields { border: 1px solid var(--border); padding: 12px; border-radius: 8px; }
+.source-fields legend { padding: 0 6px; }
+.correlation-filters { display: grid; gap: 11px; padding: 13px 20px; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); }
+.correlation-filters label { display: grid; align-content: start; gap: 4px; }
+.correlation-filters input, .correlation-filters select { width: 100%; min-width: 0; }
+.correlation-table { min-width: 55rem; }
+.correlation-confidence { display: inline-block; border-radius: 6px; padding: 3px 6px; border: 1px solid currentColor; }
+.correlation-confidence.exact { color: #36d8c8; }
+.correlation-confidence.inferred { color: #f6cb77; }
+.correlation-confidence.ambiguous { color: #d8a7ff; }
+.correlation-confidence.unmatched { color: #a8b6c8; }
+
+.tls-profile-grid { display: grid; width: 100%; }
+details > summary.status-panel { display: list-item; cursor: pointer; }

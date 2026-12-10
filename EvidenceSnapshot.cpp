@@ -71,7 +71,7 @@ struct EvidenceSnapshot::Storage {
     std::string filename;
 };
 
-EvidenceSnapshot::EvidenceSnapshot(const std::string& filename)
+EvidenceSnapshot::EvidenceSnapshot(const std::string& filename, std::uintmax_t maximumBytes)
     : filename_(filename), storage_(std::make_unique<Storage>()) {
     metadata_.id = fs::path(storage_->directory).filename().string();
     metadata_.captureStarted = std::chrono::system_clock::now();
@@ -92,7 +92,7 @@ EvidenceSnapshot::EvidenceSnapshot(const std::string& filename)
         throw std::runtime_error("Cannot create evidence snapshot for: " + filename_);
     }
 
-    auto result = EvidenceHasher::hash(source.get(), filename_, destination.get());
+    auto result = EvidenceHasher::hash(source.get(), filename_, destination.get(), maximumBytes);
 
     struct stat after {};
     if (::fstat(sourceFd, &after) != 0) {

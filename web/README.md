@@ -45,6 +45,31 @@ In **New Investigation**, choose **Zeek dns.log (ASCII)** and upload a TSV DNS l
 
 **DNS Investigation** shows originator counts, response-code distribution, a paged UTC timeline, and explanatory findings with source line references. Filter by a case-insensitive domain substring. A domain filter narrows the timeline, counts, and domain-scoped findings. Clear it to see host-wide findings such as query rate. The timeline previews up to five answers and TTLs per observation. Download the complete JSON from **Investigation Reports**. To reopen a saved DNS investigation, choose **Open report** in History, then **DNS Investigation**. The archive preserves the original report and evidence digests.
 
+## HTTP investigation
+
+In **New Investigation**, select **Zeek http.log (ASCII)**, upload the log, set the UTC window, and select **Start analysis**. **View results** opens **HTTP Investigation**. Other thresholds use engine defaults. The [HTTP CLI guide](../README.md#http-forensics) lists the override flags.
+
+Filter the timeline using case-insensitive domain and case-sensitive URI substrings. The distributions and body statistics reflect the filtered observations. Charts and profiles show the 12 most frequent entries, and minute activity shows the latest 20 observed minutes. Clear filters to see findings without a domain or URI scope. Captured strings are displayed as text, including URIs, referrers, User-Agents, and MIME types. The timeline previews long values and MIME lists, and **Investigation Reports** provides the full JSON download.
+
+**Save to history** archives the exact report. To reopen, choose **Open report** in History, then **HTTP Investigation**. HTTP paths and headers can contain sensitive values that remain in saved reports. The archive stores result metadata and the report bytes, and the original log stays outside the archive.
+
+## TLS investigation
+
+In **New Investigation**, choose **Zeek ssl.log (ASCII)** for sessions or **Zeek x509.log (ASCII)** for a certificate inventory. To see certificate validity at session time and related connection or DNS activity, use **Multi-source** with SSL, X.509, and any available connection and DNS logs. Assign matching sensor and capture IDs only where the source provenance supports it. Open the result and select **TLS Investigation**.
+
+The TLS view pages the UTC timeline, certificates, and findings. Searching matches server names in the session timeline. The certificate explorer also matches subject, issuer, identifiers, DNS SANs, and matching session links. Capture-wide statistics are available below the results. The timeline shows confidence labels and physical source line references for certificate, connection, and DNS context. Full observations and settings remain in the JSON download. Saved investigations reopen through **History**.
+
+## Multi-source investigation
+
+Open **New Investigation → Multi-source**. Add two to nine connection, DNS, HTTP, TLS, or certificate logs and enter a sensor and capture ID for each. **Start correlation** submits the bundle through the loopback service. After **View correlation results**, use the timeline filters for IP, domain, protocol, type, source, and inclusive UTC boundaries. For subsecond boundaries, enter an ISO UTC value such as `2026-01-01T00:00:13.000000001Z`.
+
+- **Correlation Explorer** filters exact, inferred, ambiguous, and unmatched records. Candidate references are sampled and the count includes all eligible candidates.
+- **Host Investigation** summarizes the filtered endpoints and lets you select a host to narrow the timeline.
+- **Evidence Graph** supports zoom, pan, selection, fitting, and paging. Its relationship table gives the confidence category and timeline event number.
+- **Investigation Reports** provides the full JSON and evidence hashes. Archives reopen in History with the original report bytes. From the reopened report, choose **Investigation Timeline**.
+
+The service checks each file's digest, byte length, index, format, and scope against the completed report. The upload limits are 32 MiB per file and 64 MiB total. A single upload deadline and a single engine deadline apply to the bundle. Dashboard reports remain subject to the existing 32 MiB report limit, and the CLI can export larger reports. Uploaded originals and snapshots are temporary. Logs and reports can contain private DNS names, URIs, and host identifiers. Captured fields are displayed as text.
+
 ## Local investigation history
 
 After opening a completed investigation, select **Save to history**. Open **History** to search by source filename, IP address, or UTC date (`YYYY-MM-DD`). Search includes addresses present in source counts, alerts, and geographic exports. Select **Open report** to reopen the saved result after a restart. **Delete** requires a second confirmation and removes the archive entry.

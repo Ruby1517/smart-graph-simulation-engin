@@ -48,7 +48,7 @@ PortScanDetector::PortScanDetector(
 }
 
 std::vector<PortScanAlert> PortScanDetector::detect(
-    const std::vector<NetworkConnection>& connections
+    const std::vector<NetworkConnection>& connections, bool includeSourceLines
 ) const {
 
     std::unordered_map<HostPair, std::vector<TimedPort>, HostPairHash> groups;
@@ -108,6 +108,15 @@ std::vector<PortScanAlert> PortScanDetector::detect(
                     formatUtcTimestamp(events[first].timestamp),
                     formatUtcTimestamp(event.timestamp)
                 });
+                if (includeSourceLines) {
+                    auto& lines = alerts.back().sourceLines;
+                    for (auto i = first; i < next && lines.size() < 7; ++i) {
+                        if (events[i].connection->sourceLine) lines.push_back(events[i].connection->sourceLine);
+                    }
+                    if (next - first > 7 && events[next - 1].connection->sourceLine) {
+                        lines.push_back(events[next - 1].connection->sourceLine);
+                    }
+                }
                 break;
             }
         }

@@ -1,0 +1,12 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	http
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	method	host	uri	status_code	request_body_len	response_body_len
+1767225616	CWeb	192.0.2.10	53000	198.51.100.80	80	GET	Web.Example.Test	/second	200	0	10
+1767225615	CWeb	192.0.2.10	53000	198.51.100.80	80	GET	Web.Example.Test	/first/<em>evidence</em>	200	0	10
+1767225615	-	192.0.2.10	53011	198.51.100.80	80	GET	Web.Example.Test	/temporal	200	0	10
+1767225615	CWeb	192.0.2.10	59999	198.51.100.80	80	GET	Web.Example.Test	/conflict	200	0	10
+1767225630	CDup	192.0.2.10	54000	198.51.100.80	80	GET	Web.Example.Test	/duplicate	200	0	10
+1767225642	CUnseen	192.0.2.22	55100	198.51.100.99	80	GET	Web.Example.Test	/unmatched	200	0	10

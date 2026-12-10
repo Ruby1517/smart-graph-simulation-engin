@@ -78,7 +78,10 @@ const normalize = value => value.normalize('NFKC').toLowerCase()
 function searchIps(report, geojson) {
   return [...new Set([
     ...Object.keys(report.traffic.source_ip_counts),
+    ...(report.tls?.sessions ?? []).flatMap(row => [row.origin, row.responder]),
+    ...(report.correlation?.events ?? []).flatMap(row => [row.origin, row.responder]),
     ...(report.dns?.observations ?? []).flatMap(row => [row.source_ip, row.resolver_ip]),
+    ...(report.http?.observations ?? []).flatMap(row => [row.source_ip, row.destination_ip]),
     ...[...report.port_scan_alerts, ...report.geography.traffic_summaries]
       .flatMap(item => [item.source_ip, item.destination_ip]),
     ...geojson.points.features.map(item => item.properties.ip),
@@ -223,8 +226,10 @@ export function createHistory({
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `).run(id, createdAt, new Date().toISOString(), report.generated_at_utc, sources, filenames, ips,
             reportBytes, reportDigest(reportBytes), geography, reportDigest(geography),
-            report.traffic.total_records + (report.dns?.total_records ?? 0),
-            report.port_scan_alerts.length + (report.dns?.findings.length ?? 0), payloadBytes)
+            report.correlation ? report.evidence.total_imported_records :
+              report.traffic.total_records + (report.dns?.total_records ?? 0) + (report.http?.total_records ?? 0) + (report.tls?.total_records ?? 0) + (report.certificates?.total_records ?? 0),
+            report.correlation ? report.correlation.finding_count :
+              report.port_scan_alerts.length + (report.dns?.findings.length ?? 0) + (report.http?.findings.length ?? 0) + (report.tls?.findings.length ?? 0), payloadBytes)
           db.exec('COMMIT')
           return true
         } catch (error) {

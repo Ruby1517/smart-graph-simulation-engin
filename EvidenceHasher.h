@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 class EvidenceSnapshot;
@@ -20,6 +21,7 @@ private:
     };
 
     static Result hash(
-        std::FILE* source, const std::string& filename, std::FILE* destination
+        std::FILE* source, const std::string& filename, std::FILE* destination,
+        std::uintmax_t maximumBytes = std::numeric_limits<std::uintmax_t>::max()
     );
 };

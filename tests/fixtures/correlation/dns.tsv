@@ -1,0 +1,9 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	dns
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	query	qtype	rcode	answers	TTLs	rtt
+1767225604	-	192.0.2.10	51001	192.0.2.53	53	udp	alias.example.test	1	0	198.51.100.80	60	-
+1767225601	CDns	192.0.2.10	51000	192.0.2.53	53	udp	web.example.test	1	0	198.51.100.80	60	0.1
+1767225609	CMissing	192.0.2.10	51002	192.0.2.53	53	udp	edge.example.test	1	0	198.51.100.81	2	2

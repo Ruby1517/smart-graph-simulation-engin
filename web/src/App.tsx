@@ -6,6 +6,10 @@ import { Reports } from './Reports'
 import { Investigation, InvestigationMap, PagedAlerts } from './Investigation'
 import { History } from './History'
 import { DnsInvestigation } from './DnsInvestigation'
+import { HttpInvestigation } from './HttpInvestigation'
+import { TlsInvestigation } from './TlsInvestigation'
+import { MultiSourceInvestigation } from './MultiSourceInvestigation'
+import { CorrelationInvestigation } from './CorrelationInvestigation'
 import { loadInvestigation, reportDownload, saveHistory, type InvestigationCounts } from './investigationApi'
 
 const NetworkGraph = lazy(() => import('./NetworkGraph'))
@@ -17,6 +21,9 @@ const pages = {
   map: { label: 'GIS Map', title: 'GIS Map', description: 'View locations and communication lines exported by the analysis engine.', icon: MapPin },
   alerts: { label: 'Security Alerts', title: 'Security Alerts', description: 'Review possible port-scan activity and its observation window.', icon: ShieldAlert },
   dns: { label: 'DNS Investigation', title: 'DNS Investigation', description: 'Review query activity, response codes, and investigative indicators.', icon: Globe },
+  http: { label: 'HTTP Investigation', title: 'HTTP Investigation', description: 'Review requests, response codes, and behavioral indicators.', icon: Activity },
+  tls: { label: 'TLS Investigation', title: 'TLS Investigation', description: 'Review sessions, certificates, and supporting evidence.', icon: ShieldAlert },
+  timeline: { label: 'Investigation Timeline', title: 'Investigation Timeline', description: 'Trace events and supporting evidence across sources.', icon: Activity },
   reports: { label: 'Investigation Reports', title: 'Investigation Reports', description: 'Review the analysis summary and verify evidence provenance.', icon: FileText },
   run: { label: 'New Investigation', title: 'New Investigation', description: 'Analyze local evidence with the C++ engine.', icon: FilePlus2 },
   history: { label: 'History', title: 'Investigation History', description: 'Find, reopen, and delete results saved on this device.', icon: HistoryIcon },
@@ -45,6 +52,15 @@ function PageContent({ page, report, counts, job }: Dataset & { page: Page; job?
     case 'dns': return report.dns && job
       ? <DnsInvestigation job={job.id} archived={job.archived} source={report.evidence.sources[0]?.filename} />
       : <div className="panel status-panel">Open a saved DNS report or select Zeek dns.log in New Investigation.</div>
+    case 'http': return report.http && job
+      ? <HttpInvestigation job={job.id} archived={job.archived} source={report.evidence.sources[0]?.filename} />
+      : <div className="panel status-panel">Open a saved HTTP report or select Zeek http.log in New Investigation.</div>
+    case 'tls': return (report.tls || report.certificates) && job
+      ? <TlsInvestigation job={job.id} archived={job.archived} sources={report.evidence.sources} certificatesOnly={!report.tls} />
+      : <div className="panel status-panel">Open an SSL/TLS or X.509 investigation to view results.</div>
+    case 'timeline': return report.correlation && job
+      ? <CorrelationInvestigation job={job.id} archived={job.archived} />
+      : <div className="panel status-panel">Open a multi-source result from New Investigation or History.</div>
     case 'alerts': return <>
       <div className="notice amber-notice"><strong>Investigate the context</strong>
         <p>Port-scan alerts identify patterns that warrant investigation. {report.timestamp_policy
@@ -64,6 +80,7 @@ export default function App() {
   const [job, setJob] = useState<ResultSource>()
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const [saving, setSaving] = useState(false)
+  const [multiSource, setMultiSource] = useState(false)
   const [saveError, setSaveError] = useState('')
   const current = pages[page]
 
@@ -153,7 +170,16 @@ export default function App() {
       </header>
       <main id="main-content" tabIndex={-1} className="main-content">
         <div className="page-heading"><h1>{current.title}</h1><p>{current.description}</p></div>
-        <div hidden={page !== 'run'}><Investigation onOpen={(id, format) => openInvestigation({ id, archived: false }, format === 'zeek-dns' ? 'dns' : 'overview')} /></div>
+        <div hidden={page !== 'run'}>
+          <div className="correlation-views investigation-mode" aria-label="Investigation mode">
+            <button type="button" className={`button ${!multiSource ? 'primary-button' : ''}`}
+              aria-pressed={!multiSource} onClick={() => setMultiSource(false)}>Single source</button>
+            <button type="button" className={`button ${multiSource ? 'primary-button' : ''}`}
+              aria-pressed={multiSource} onClick={() => setMultiSource(true)}>Multi-source</button>
+          </div>
+          <div hidden={multiSource}><Investigation onOpen={(id, format) => openInvestigation({ id, archived: false }, format === 'zeek-dns' ? 'dns' : format === 'zeek-http' ? 'http' : (format === 'zeek-ssl' || format === 'zeek-x509') ? 'tls' : 'overview')} /></div>
+          <div hidden={!multiSource}><MultiSourceInvestigation onOpen={id => openInvestigation({ id, archived: false }, 'timeline')} /></div>
+        </div>
         {page === 'history' && <History onOpen={id => openInvestigation({ id, archived: true })} onDeleted={onDeleted} />}
         {page !== 'run' && page !== 'history' && <div className="page-stack">
           {saveError && <p className="panel status-panel" role="alert">{saveError}</p>}

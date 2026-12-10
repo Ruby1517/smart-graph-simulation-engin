@@ -87,15 +87,15 @@ ZeekLogReader::readFile(
 }
 
 std::vector<NetworkConnection>
-ZeekLogReader::readSnapshot(const EvidenceSnapshot& snapshot) const {
+ZeekLogReader::readSnapshot(const EvidenceSnapshot& snapshot, std::size_t maximumRecords) const {
     auto file = snapshot.open();
-    auto records = readStream(file);
+    auto records = readStream(file, maximumRecords);
     snapshot.verifyConsumed(file);
     return records;
 }
 
 std::vector<NetworkConnection>
-ZeekLogReader::readStream(std::istream& file) {
+ZeekLogReader::readStream(std::istream& file, std::size_t maximumRecords) {
     std::vector<NetworkConnection> records;
     std::map<std::string, std::size_t> columns;
 
@@ -173,8 +173,15 @@ ZeekLogReader::readStream(std::istream& file) {
                 return fields[it->second];
             };
 
+            if (records.size() >= maximumRecords) throw std::runtime_error("Evidence record limit exceeded");
             NetworkConnection connection{};
 
+            connection.sourceLine = lineNumber;
+            const auto uid = columns.find("uid");
+            if (uid != columns.end() && uid->second < fields.size() &&
+                fields[uid->second] != "-" && fields[uid->second] != "(empty)") {
+                connection.zeekUid = fields[uid->second];
+            }
             connection.timestamp = get("ts");
             connection.timestampUtc = parseZeekTimestamp(connection.timestamp);
 

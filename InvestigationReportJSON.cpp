@@ -1,4 +1,6 @@
 #include "InvestigationReport.h"
+#include "CorrelationReport.h"
+#include "TlsReport.h"
 
 #include <nlohmann/json.hpp>
 
@@ -98,6 +100,62 @@ json dnsSection(const DnsAnalysis& dns) {
     };
 }
 
+template <typename Number>
+json optionalNumber(const std::optional<Number>& value) {
+    return value ? json(*value) : json(nullptr);
+}
+
+json bodyLength(const std::optional<std::uint64_t>& value) {
+    return value ? json(std::to_string(*value)) : json(nullptr);
+}
+
+json bodyStats(const HttpBodyStats& stats) {
+    return {{"bytes", std::to_string(stats.bytes)}, {"known", stats.known},
+            {"missing", stats.missing}, {"zero", stats.zero}};
+}
+
+json httpSection(const HttpAnalysis& http) {
+    const auto& settings = http.settings;
+    json observations = json::array(), findings = json::array(), minutes = json::array();
+    for (const auto& row : http.observations) {
+        observations.push_back({
+            {"line", row.line}, {"timestamp", row.timestamp}, {"time_utc", formatUtcTimestamp(row.time)}, {"uid", row.uid},
+            {"source_ip", row.source}, {"destination_ip", row.destination},
+            {"source_port", optionalNumber(row.sourcePort)}, {"destination_port", optionalNumber(row.destinationPort)},
+            {"method", row.method}, {"host", row.host}, {"domain", row.domain}, {"uri", row.uri},
+            {"referrer", row.referrer}, {"user_agent", row.userAgent}, {"status_code", optionalNumber(row.status)},
+            {"request_body_bytes", bodyLength(row.requestBytes)}, {"response_body_bytes", bodyLength(row.responseBytes)},
+            {"request_mime_types", row.requestMime}, {"response_mime_types", row.responseMime}
+        });
+    }
+    for (const auto& finding : http.findings) {
+        findings.push_back({
+            {"rule", finding.rule}, {"source_ip", finding.source}, {"target", finding.target}, {"uri", finding.uri},
+            {"user_agent", finding.agent}, {"metric", finding.metric}, {"comparison", finding.comparison},
+            {"value", std::to_string(finding.value)}, {"threshold", std::to_string(finding.threshold)},
+            {"first_seen_utc", formatUtcTimestamp(finding.first)}, {"last_seen_utc", formatUtcTimestamp(finding.last)},
+            {"lines", finding.lines}, {"limitation", finding.limitation}, {"benign_explanation", finding.benign}
+        });
+    }
+    for (const auto& [time, count] : http.minutes) {
+        minutes.push_back({{"minute_utc", formatUtcTimestamp(time)}, {"records", count}});
+    }
+    return {
+        {"source_index", 0}, {"total_records", http.observations.size()},
+        {"method_counts", http.methods}, {"status_counts", http.statuses}, {"user_agent_counts", http.agents},
+        {"domain_counts", http.domains}, {"uri_counts", http.uris}, {"host_counts", http.hosts},
+        {"requests_per_minute", std::move(minutes)}, {"request_bodies", bodyStats(http.request)},
+        {"response_bodies", bodyStats(http.response)}, {"limitations", httpLimitations},
+        {"settings", {
+            {"window_seconds", settings.window}, {"rate", settings.rate}, {"errors", settings.errors},
+            {"rare_user_agent", settings.rareAgent}, {"minimum_user_agents", settings.agentBaseline},
+            {"repeat", settings.repeat}, {"periodic", settings.periodic}, {"period_tolerance_ms", settings.toleranceMs},
+            {"large_body_bytes", settings.largeBody}, {"distinct_paths", settings.distinctPaths}
+        }},
+        {"observations", std::move(observations)}, {"findings", std::move(findings)}
+    };
+}
+
 } // namespace
 
 void InvestigationReport::exportJSON(
@@ -156,7 +214,7 @@ void InvestigationReport::exportJSON(
     }
 
     json dataQualityWarnings = json::array();
-    if (importedRecords != totalRecords + (options.dns ? options.dns->observations.size() : 0)) {
+    if (importedRecords != totalRecords + options.protocolRecords()) {
         dataQualityWarnings.push_back(notice(
             "evidence_record_count_mismatch",
             "Evidence record counts do not match the analyzer's record count."
@@ -225,6 +283,15 @@ void InvestigationReport::exportJSON(
     }
 
     if (options.dns) report["dns"] = dnsSection(*options.dns);
+    if (options.http) report["http"] = httpSection(*options.http);
+    if (options.tls) addTlsReport(report, *options.tls);
+    if (options.correlation) {
+        report["correlation"] = correlationJson(*options.correlation);
+        auto& manifest = report["correlation"]["manifest"];
+        for (std::size_t i = 0; i < manifest.size(); ++i) {
+            manifest[i]["evidence"] = report["evidence"]["sources"][i];
+        }
+    }
 
     // Encode first so invalid UTF-8 cannot truncate a previously generated report.
     std::string encoded;

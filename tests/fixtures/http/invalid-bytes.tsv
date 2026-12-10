@@ -1,0 +1,7 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	http
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	method	host	uri	referrer	user_agent	status_code	request_body_len	response_body_len	orig_mime_types	resp_mime_types
+1767225600	CHttp001	192.0.2.10	53000	198.51.100.80	80	GET	Shop.Example.Test.:80	/catalog/item0	-	Browser/1.0	503	18446744073709551616	120	-	text/plain

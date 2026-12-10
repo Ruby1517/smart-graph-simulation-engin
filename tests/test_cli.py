@@ -82,6 +82,141 @@ class CommandLine(unittest.TestCase):
         self.assert_status(result, 0)
         self.assertEqual(result.stdout.strip(), f"graph {VERSION}")
 
+    def test_correlation_preserves_provenance_scope_and_ambiguity(self):
+        fixtures = Path(__file__).resolve().parent / "fixtures" / "correlation"
+        inputs = [("conn", "a", "c1", "conn-a.tsv"), ("dns", "a", "c1", "dns.tsv"),
+                  ("http", "a", "c1", "http.tsv"), ("conn", "b", "c1", "conn-b.tsv"),
+                  ("http", "b", "c1", "http-b.tsv"), ("http", "a", "c2", "http-b.tsv"),
+                  ("conn", "a", "c1", "empty.tsv")]
+        original = [(fixtures / name).read_bytes() for _, _, _, name in inputs]
+        args = ["correlate", "--window", "20", "--port-threshold", "2"]
+        for kind, sensor, capture, name in inputs:
+            args.extend(["--source", kind, sensor, capture, str(fixtures / name)])
+        self.assert_status(self.graph(*args, "--output", "mixed.json"), 0)
+        report = json.loads((self.path / "mixed.json").read_bytes())
+        self.assertEqual(report["schema_version"], 1)
+        evidence = report["evidence"]["sources"]
+        self.assertEqual(len(evidence), len(original))
+        for index, (source, raw) in enumerate(zip(evidence, original)):
+            path = fixtures / inputs[index][3]
+            self.assertEqual(path.read_bytes(), raw)
+            self.assertEqual(source["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual(source["snapshot"]["size_bytes"], len(raw))
+        self.assertEqual(len({source["snapshot"]["id"] for source in evidence}), len(inputs))
+        result = report["correlation"]
+        self.assertEqual(result["manifest"][1]["evidence"], evidence[1])
+        rows = result["events"]
+        associations = result["associations"]
+        selected = [(rows[link["anchor"]], link) for link in associations]
+        self.assertEqual(result["counts"]["exact"], 4)
+        self.assertTrue(any(row["source"] == 5 and link["confidence"] == "unmatched" for row, link in selected))
+        self.assertTrue(any(row["uid"] == "CDup" and link["method"] == "uid_conflict" and
+                            link["candidate_count"] == 2 for row, link in selected))
+        self.assertTrue(any(row["uid"] == "CWeb" and link["method"] == "dns_answer_ttl" and
+                            link["confidence"] == "ambiguous" for row, link in selected))
+        self.assertTrue(any(row["uid"] == "CEdge" and link["confidence"] == "inferred" for row, link in selected))
+        self.assertFalse(any(row["uid"] in {"CEarly", "CLate"} and link["method"] == "dns_answer_ttl" for row, link in selected))
+        self.assertTrue(any(row["type"] == "dns_response" and row["time_utc"] == "2026-01-01T00:00:11Z" for row in rows))
+        self.assertTrue(any("no records" in warning for warning in result["warnings"]))
+        self.assertTrue(result["correlated_findings"])
+        self.assertTrue(all(associations[index]["confidence"] in {"exact", "inferred"}
+                            for item in result["correlated_findings"] for index in item["association_samples"]))
+        self.assertTrue(any(edge["type"] == "observed_dns_answer" for edge in result["graph"]["edges"]))
+        self.assert_status(self.graph(*args, "--output", "mixed.txt"), 0)
+        self.assertIn("UNIFIED UTC TIMELINE", (self.path / "mixed.txt").read_text())
+        malformed = ["correlate", "--source", "conn", "a", "c1", str(fixtures / "malformed.tsv"),
+                     "--source", "http", "a", "c1", str(fixtures / "http.tsv"), "--output", "failed.json"]
+        self.assert_status(self.graph(*malformed), 1, "line 7")
+        self.assertFalse((self.path / "failed.json").exists())
+        duplicate = ["correlate", "--source", "conn", "a", "c1", str(fixtures / "conn-a.tsv")]
+        duplicate.extend(["--source", "conn", "a", "c1", str(fixtures / "conn-a.tsv"), "--output", "duplicate.json"])
+        self.assert_status(self.graph(*duplicate), 0)
+        self.assertIn("repeats evidence bytes", (self.path / "duplicate.json").read_text())
+
+    def test_correlation_timeline_includes_dns_and_http_indicators(self):
+        fixtures = Path(__file__).resolve().parent / "fixtures"
+        args = ("correlate", "--source", "conn", "sensor", "conn", str(fixtures / "correlation" / "conn-a.tsv"),
+                "--source", "dns", "sensor", "dns", str(fixtures / "dns" / "synthetic.tsv"),
+                "--source", "http", "sensor", "http", str(fixtures / "http" / "synthetic.tsv"),
+                "--port-threshold", "2", "--output", "findings.json")
+        self.assert_status(self.graph(*args), 0)
+        report = json.loads((self.path / "findings.json").read_bytes())
+        findings = [event for event in report["correlation"]["events"] if event["type"].endswith("_finding")]
+        self.assertEqual({event["type"] for event in findings}, {"port_scan_finding", "dns_finding", "http_finding"})
+        self.assertTrue(all(event["supporting_lines"] and event["last_utc"] for event in findings))
+
+    def test_tls_and_x509_provenance_and_mixed_correlations(self):
+        fixtures = Path(__file__).resolve().parent / "fixtures"
+        paths = [fixtures / "tls" / name for name in ("ssl.tsv", "x509.tsv", "conn.tsv")]
+        paths.append(fixtures / "correlation" / "dns.tsv")
+        originals = [(path.read_bytes(), path.stat().st_mtime_ns) for path in paths]
+        for path, kind, section in zip(paths[:2], ("zeek-ssl", "zeek-x509"), ("tls", "certificates")):
+            args = ("analyze", "--format", kind, "--input", str(path))
+            self.assert_status(self.graph(*args, "--output", section + ".json"), 0)
+            solo = json.loads((self.path / (section + ".json")).read_bytes())
+            self.assertTrue(solo[section]["total_records"])
+            self.assertNotIn("correlation", solo)
+            self.assert_status(self.graph(*args, "--output", section + ".txt"), 0)
+            self.assertIn("TLS AND CERTIFICATE EVIDENCE", (self.path / (section + ".txt")).read_text())
+        args = ["correlate"]
+        for kind, path in zip(("ssl", "x509", "conn", "dns"), paths):
+            args.extend(["--source", kind, "sensor", "capture", str(path)])
+        self.assert_status(self.graph(*args, "--output", "tls-mixed.json"), 0)
+        report = json.loads((self.path / "tls-mixed.json").read_bytes())
+        self.assertEqual(report["schema_version"], 1)
+        for source, path, (raw, mtime) in zip(report["evidence"]["sources"], paths, originals):
+            self.assertEqual(source["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertTrue(source["snapshot"]["id"])
+            self.assertEqual(source["snapshot"]["size_bytes"], len(raw))
+            self.assertEqual(path.read_bytes(), raw)
+            self.assertEqual(path.stat().st_mtime_ns, mtime)
+        self.assertEqual(report["evidence"]["total_imported_records"], 34)
+        result = report["correlation"]
+        events = result["events"]
+        self.assertTrue(any(link["method"] == "sensor_capture_uid" and link["confidence"] == "exact" and
+                            events[link["anchor"]]["type"] == "tls_session" for link in result["associations"]))
+        self.assertTrue(any(link["method"].startswith("certificate_") and link["confidence"] == "exact" and
+                            events[link["candidates"][0]]["type"] == "x509_certificate" for link in result["associations"]))
+        self.assertTrue(any(link["method"] == "dns_answer_ttl" and link["confidence"] == "ambiguous"
+                            for link in result["associations"]))
+        for record in report["tls"]["findings"]:
+            self.assertTrue(record["references"] and record["limitation"] and record["benign"])
+        self.assertEqual(len([f for f in report["tls"]["findings"] if f["rule"] == "certificate_outside_validity"]), 2)
+
+    def test_http_reports_preserve_provenance_and_exact_bytes(self):
+        fixtures = Path(__file__).resolve().parent / "fixtures" / "http"
+        fixture = fixtures / "synthetic.tsv"
+        original = fixture.read_bytes()
+        mtime = fixture.stat().st_mtime_ns
+        args = ("analyze", "--input", str(fixture), "--format", "zeek-http")
+        self.assert_status(self.graph(*args, "--output", "http.json"), 0)
+        report = json.loads((self.path / "http.json").read_bytes())
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["traffic"]["total_records"], 0)
+        self.assertEqual(report["data_quality_warnings"], [])
+        self.assertNotIn("dns", report)
+        http = report["http"]
+        self.assertEqual(http["source_index"], 0)
+        self.assertEqual(http["observations"][0]["uid"], "CHttp001")
+        self.assertEqual(http["observations"][0]["request_body_bytes"], "0")
+        self.assertIsNone(http["observations"][-1]["request_body_bytes"])
+        self.assertEqual(http["request_bodies"]["bytes"], "2097152")
+        self.assertEqual(len(http["findings"]), 7)
+        self.assert_evidence(report, fixture, original, 110, mtime)
+        self.assert_status(self.graph(*args, "--output", "http.txt"), 0)
+        text = (self.path / "http.txt").read_text()
+        self.assertIn("HTTP INVESTIGATION", text)
+        self.assertIn("7: CHttp001", text)
+        self.assert_status(self.graph(*args, "--http-periodic", "2", "--output", "invalid.json"), 2)
+        self.assert_status(self.graph(*args, "--dns-rate", "2", "--output", "invalid.json"), 2)
+        bad = ("analyze", "--input", str(fixtures / "invalid-bytes.tsv"), "--format", "zeek-http")
+        self.assert_status(self.graph(*bad, "--output", "invalid.json"), 1, "line 7")
+        self.assertFalse((self.path / "invalid.json").exists())
+        large = ("analyze", "--input", str(fixtures / "wide-count.tsv"), "--format", "zeek-http")
+        self.assert_status(self.graph(*large, "--output", "wide.json"), 0)
+        wide = json.loads((self.path / "wide.json").read_bytes())
+        self.assertEqual(wide["http"]["request_bodies"]["bytes"], "9007199254740993")
+
     def test_dns_with_provenance_and_additive_schema(self):
         fixture = Path(__file__).resolve().parent / "fixtures" / "dns" / "synthetic.tsv"
         before = fixture.read_bytes()

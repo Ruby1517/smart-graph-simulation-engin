@@ -1,4 +1,5 @@
 #include "DnsAnalysis.h"
+#include "ObservationWindow.h"
 
 #include <arpa/inet.h>
 
@@ -12,31 +13,12 @@ namespace {
 using Rows = std::vector<const DnsObservation*>;
 using Counts = std::map<std::string, std::size_t>;
 
-struct Window {
-    std::size_t begin = 0, end = 0, value = 0;
-};
-
 void update(Counts& counts, const std::string& key, bool add) {
     if (add) {
         ++counts[key];
     } else if (auto it = counts.find(key); --it->second == 0) {
         counts.erase(it);
     }
-}
-
-template <typename Change, typename Score>
-Window strongestWindow(const Rows& rows, int seconds, Change change, Score score) {
-    Window best;
-    std::size_t begin = 0;
-    for (std::size_t end = 0; end < rows.size(); ++end) {
-        change(end, true);
-        while (UtcInstant{rows[begin]->time.seconds + seconds, rows[begin]->time.nanoseconds} < rows[end]->time) {
-            change(begin++, false);
-        }
-        const auto value = score(end + 1 - begin);
-        if (value > best.value) best = {begin, end, value};
-    }
-    return best;
 }
 
 void emit(DnsAnalysis& result, const Rows& rows, Window window, int threshold,

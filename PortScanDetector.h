@@ -15,6 +15,7 @@ struct PortScanAlert {
     std::string lastSeen;
     std::string firstSeenUtc{};
     std::string lastSeenUtc{};
+    std::vector<std::size_t> sourceLines{};
 };
 
 class PortScanDetector {
@@ -29,6 +30,6 @@ public:
     );
 
     std::vector<PortScanAlert> detect(
-        const std::vector<NetworkConnection>& connections
+        const std::vector<NetworkConnection>& connections, bool includeSourceLines = false
     ) const;
 };

@@ -1,0 +1,14 @@
+#separator \x09
+#set_separator	,
+#empty_field	(empty)
+#unset_field	-
+#path	conn
+#fields	ts	uid	id.orig_h	id.orig_p	id.resp_h	id.resp_p	proto	orig_bytes	resp_bytes	conn_state
+1767225615	CWeb	192.0.2.10	53000	198.51.100.80	80	tcp	10	20	SF
+1767225601	CDns	192.0.2.10	51000	192.0.2.53	53	udp	10	20	SF
+1767225614	CAlt	192.0.2.10	53010	198.51.100.80	81	tcp	10	20	SF
+1767225610	CEarly	192.0.2.10	53020	198.51.100.81	80	tcp	10	20	SF
+1767225613.000000001	CLate	192.0.2.10	53021	198.51.100.81	81	tcp	10	20	SF
+1767225613	CEdge	192.0.2.10	53022	198.51.100.81	82	tcp	10	20	SF
+1767225630	CDup	192.0.2.10	54000	198.51.100.80	80	tcp	10	20	SF
+1767225630	CDup	192.0.2.10	54000	198.51.100.80	80	tcp	10	20	SF

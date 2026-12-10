@@ -11,6 +11,15 @@ import { AlertTable, Empty } from './Overview'
 type Progress = { type: 'idle' | 'uploading' | 'running' } |
   { type: 'complete'; id: string; format: InvestigationSettings['format'] } | { type: 'error'; message: string }
 
+function formatFromFilename(filename: string): InvestigationSettings['format'] | undefined {
+  if (/\.csv$/i.test(filename)) return 'csv'
+  if (/(^|[_.-])dns\.log$/i.test(filename)) return 'zeek-dns'
+  if (/(^|[_.-])ssl\.log$/i.test(filename)) return 'zeek-ssl'
+  if (/(^|[_.-])x509\.log$/i.test(filename)) return 'zeek-x509'
+  if (/(^|[_.-])http\.log$/i.test(filename)) return 'zeek-http'
+  if (/\.(log|tsv)$/i.test(filename)) return 'zeek'
+}
+
 export function Investigation({ onOpen }: { onOpen: (id: string, format: InvestigationSettings['format']) => void }) {
   const [file, setFile] = useState<File>()
   const [settings, setSettings] = useState<InvestigationSettings>({ format: 'csv', threshold: '5', window: '60' })
@@ -46,18 +55,17 @@ export function Investigation({ onOpen }: { onOpen: (id: string, format: Investi
           <input id="evidence-file" type="file" required accept=".csv,.log,.tsv,.txt" onChange={event => {
             const chosen = event.target.files?.[0]
             setFile(chosen)
-            if (chosen && /\.(csv|log|tsv)$/i.test(chosen.name)) {
-              setSettings(old => ({ ...old, format: /\.csv$/i.test(chosen.name) ? 'csv' : /(^|[_.-])dns\.log$/i.test(chosen.name) ? 'zeek-dns' : 'zeek' }))
-            }
+            const format = chosen && formatFromFilename(chosen.name)
+            if (format) setSettings(old => ({ ...old, format }))
             setProgress({ type: 'idle' })
           }} />
-          <p className="muted">{file ? `${bytes(file.size)} selected` : 'CSV or tab-separated Zeek conn.log or dns.log · Maximum 32 MiB'}</p>
+          <p className="muted">{file ? `${bytes(file.size)} selected` : 'CSV or tab-separated Zeek conn.log, dns.log, or http.log · Maximum 32 MiB'}</p>
           <label htmlFor="evidence-format">Input format</label>
           <select id="evidence-format" value={settings.format} onChange={event => setSettings({
             ...settings, format: event.target.value as InvestigationSettings['format'],
-          })}><option value="csv">CSV</option><option value="zeek">Zeek conn.log (ASCII)</option><option value="zeek-dns">Zeek dns.log (ASCII)</option></select>
+          })}><option value="csv">CSV</option><option value="zeek">Zeek conn.log (ASCII)</option><option value="zeek-dns">Zeek dns.log (ASCII)</option><option value="zeek-http">Zeek http.log (ASCII)</option><option value="zeek-ssl">Zeek ssl.log (ASCII)</option><option value="zeek-x509">Zeek x509.log (ASCII)</option></select>
           <div className="investigation-numbers">
-            {settings.format !== 'zeek-dns' && <div><label htmlFor="port-threshold">Distinct port threshold</label>
+            {(settings.format === 'csv' || settings.format === 'zeek') && <div><label htmlFor="port-threshold">Distinct port threshold</label>
               <input id="port-threshold" type="number" min={1} max={65536} step={1} required value={settings.threshold}
                 onChange={event => setSettings({ ...settings, threshold: event.target.value })} /></div>}
             <div><label htmlFor="window">Observation window (seconds)</label>

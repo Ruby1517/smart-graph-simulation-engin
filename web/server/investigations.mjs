@@ -6,9 +6,17 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
-import { ALERT_PAGE_SIZE, MAX_REPORT_BYTES, MAX_RESULT_RESPONSE_BYTES, MAX_UPLOAD_BYTES } from '../investigation-limits.mjs'
+import { ALERT_PAGE_SIZE, MAX_CORRELATION_UPLOAD_BYTES, MAX_REPORT_BYTES, MAX_RESULT_RESPONSE_BYTES, MAX_UPLOAD_BYTES } from '../investigation-limits.mjs'
 import { createHistory, HistoryError, historyIdPattern, reportDigest } from './history.mjs'
-import { dnsPage, DnsRequestError } from './dns.mjs'
+import { dnsPage } from './dns.mjs'
+import { httpPage } from './http.mjs'
+import { ProtocolPageError } from './protocolPage.mjs'
+import { tlsPage } from './tls.mjs'
+import { correlationPage } from './correlation.mjs'
+import { CorrelationUploadError, readSourceManifest, receiveBundle, safeFilename } from './correlationUpload.mjs'
+
+const protocolResources = new Map([['dns', dnsPage], ['http', httpPage], ['correlation', correlationPage]])
+const protocolType = new Map([['zeek-dns', 'dns'], ['zeek-http', 'http'], ['zeek-ssl', 'tls'], ['zeek-x509', 'certificates'], ['correlation', 'correlation']])
 
 const enginePath = fileURLToPath(new URL('../../build/graph', import.meta.url))
 const RETAINED_JOBS = 3
@@ -50,17 +58,16 @@ function integer(value, max, min = 1) {
 function readSettings(url) {
   const params = url.searchParams
   const format = params.get('format')
-  const keys = format === 'zeek-dns' ? ['filename', 'format', 'window'] : ['filename', 'format', 'threshold', 'window']
+  const keys = protocolType.has(format) ? ['filename', 'format', 'window'] : ['filename', 'format', 'threshold', 'window']
   if ([...params.keys()].length !== keys.length || keys.some(key => params.getAll(key).length !== 1)) {
     throw new RequestError(400, 'Supply each required investigation setting once.')
   }
   const filename = params.get('filename')
-  if (!filename || Buffer.byteLength(filename) > 160 || /^[. ]/.test(filename) ||
-      /[\\/\u0000-\u001f\u007f]/.test(filename)) {
+  if (!safeFilename(filename)) {
     throw new RequestError(400, 'Choose a file with a simple name, without directory separators or control characters.')
   }
-  if (!['csv', 'zeek', 'zeek-dns'].includes(format)) throw new RequestError(400, 'Choose CSV, Zeek conn.log, or Zeek dns.log.')
-  const threshold = format === 'zeek-dns' ? undefined : integer(params.get('threshold'), 65536)
+  if (!['csv', 'zeek', 'zeek-dns', 'zeek-http', 'zeek-ssl', 'zeek-x509'].includes(format)) throw new RequestError(400, 'Choose CSV or Zeek conn.log, dns.log, http.log, ssl.log, or x509.log.')
+  const threshold = protocolType.has(format) ? undefined : integer(params.get('threshold'), 65536)
   const window = integer(params.get('window'), 2147483647)
   if (threshold === null || window === null) {
     throw new RequestError(400, 'Use a port threshold of 1–65,536 and a window of 1–2,147,483,647 seconds.')
@@ -68,16 +75,20 @@ function readSettings(url) {
   return { filename, format, threshold, window }
 }
 
-async function receive(request, response, path, maxBytes, timeoutMs) {
-  const file = await open(path, 'wx', 0o600)
-  const hash = createHash('sha256')
-  let bytes = 0
-  const timer = setTimeout(() => {
+function uploadDeadline(request, response, timeoutMs) {
+  return setTimeout(() => {
     if (response.destroyed) return request.destroy()
     response.setHeader('Connection', 'close')
     response.once('finish', () => request.destroy())
     send(response, 408, { error: 'Evidence upload timed out.' })
   }, timeoutMs)
+}
+
+async function receive(request, response, path, maxBytes, timeoutMs) {
+  const file = await open(path, 'wx', 0o600)
+  const hash = createHash('sha256')
+  let bytes = 0
+  const timer = uploadDeadline(request, response, timeoutMs)
   try {
     for await (const chunk of request.iterator({ destroyOnReturn: false })) {
       bytes += chunk.length
@@ -99,11 +110,15 @@ function topCounts(values, limit) {
 }
 
 function summarize(report) {
-  const { traffic, port_scan_alerts: alerts, dns, ...metadata } = report
+  const { traffic, port_scan_alerts: alerts, dns, http, tls, certificates, correlation, ...metadata } = report
   return {
     report: {
       ...metadata,
       ...(dns ? { dns: { total_records: dns.total_records } } : {}),
+      ...(http ? { http: { total_records: http.total_records } } : {}),
+      ...(tls ? { tls: { total_records: tls.total_records } } : {}),
+      ...(certificates ? { certificates: { total_records: certificates.total_records } } : {}),
+      ...(correlation ? { correlation: { total_events: correlation.timeline.length } } : {}),
       traffic: {
         ...traffic,
         protocol_counts: topCounts(traffic.protocol_counts, 12),
@@ -124,13 +139,14 @@ function summarize(report) {
 async function serveReport(response, url, resource, result) {
   if (resource === 'summary') return send(response, 200, result.summary)
   if (resource === 'geojson') return send(response, 200, result.geojson)
-  if (resource === 'dns') {
+  const protocolPage = resource === 'tls' ? tlsPage : protocolResources.get(resource)
+  if (protocolPage) {
     try {
-      const page = dnsPage(result.dns, url.searchParams)
-      if (!page) throw new RequestError(404, 'This report has no DNS investigation.')
+      const page = protocolPage(resource === 'tls' ? result : result[resource], url.searchParams)
+      if (!page) throw new RequestError(404, `This report has no ${resource.toUpperCase()} investigation.`)
       return send(response, 200, page)
     } catch (error) {
-      if (error instanceof DnsRequestError) throw new RequestError(400, error.message)
+      if (error instanceof ProtocolPageError) throw new RequestError(400, error.message)
       throw error
     }
   }
@@ -154,14 +170,17 @@ async function serveReport(response, url, resource, result) {
 }
 
 function runEngine(binary, job, settings, timeoutMs) {
-  const { filename, format, threshold, window } = settings
+  const { filename, format, threshold, window, bundle } = settings
+  const args = bundle ? [
+    'correlate', ...bundle.files.flatMap(source => ['--source', source.format, source.sensor, source.capture, source.path]),
+    '--window', String(window), '--port-threshold', String(threshold),
+  ] : [
+    'analyze', '--input', `input/${filename}`, '--format', format,
+    ...(format === 'zeek-x509' ? [] : protocolType.has(format) ? [`--${protocolType.get(format)}-window`, String(window)]
+      : ['--port-threshold', String(threshold), '--window', String(window)]),
+  ]
   return new Promise((resolveRun, rejectRun) => {
-    const child = spawn(binary, [
-      'analyze', '--input', `input/${filename}`, '--format', format,
-      ...(format === 'zeek-dns' ? ['--dns-window', String(window)]
-        : ['--port-threshold', String(threshold), '--window', String(window)]),
-      '--output', 'report.json',
-    ], {
+    const child = spawn(binary, [...args, '--output', 'report.json'], {
       cwd: job.directory, shell: false, stdio: ['ignore', 'ignore', 'pipe'],
       env: { ...process.env, TMPDIR: job.directory },
     })
@@ -188,7 +207,7 @@ function runEngine(binary, job, settings, timeoutMs) {
 
 export function createInvestigationService({
   binary = resolve(process.env.GRAPH_BINARY || enginePath),
-  maxBytes = MAX_UPLOAD_BYTES, uploadTimeoutMs = 15_000, engineTimeoutMs = 30_000,
+  maxBytes = MAX_UPLOAD_BYTES, maxBundleBytes = MAX_CORRELATION_UPLOAD_BYTES, uploadTimeoutMs = 15_000, engineTimeoutMs = 30_000,
   jobLifetimeMs = JOB_LIFETIME, historyDirectory, historyMaxEntries, historyMaxBytes,
   servedDirectories = /** @type {string[]} */ ([]),
 } = {}) {
@@ -223,18 +242,39 @@ export function createInvestigationService({
         }
         return value
       })
-      const [source] = report.evidence?.sources ?? []
-      if (report.schema_version !== 1 || source?.sha256 !== uploaded.sha256 ||
-          source.snapshot?.size_bytes !== uploaded.bytes) {
+      const evidence = report.evidence?.sources ?? []
+      const captures = settings.bundle ? uploaded : [uploaded]
+      if (report.schema_version !== 1 || evidence.length !== captures.length ||
+          evidence.some((source, i) => source.sha256 !== captures[i].sha256 || source.snapshot?.size_bytes !== captures[i].bytes)) {
         throw new RequestError(422, 'The engine report did not match the uploaded evidence.')
       }
       if (report.geography?.status !== 'unknown' || report.geography.traffic_summaries?.length !== 0) {
         throw new RequestError(422, 'The engine did not produce the expected report for unlocated evidence.')
       }
-      if (Boolean(report.dns) !== (settings.format === 'zeek-dns')) {
-        throw new RequestError(422, 'The engine did not produce the requested investigation type.')
+      const protocol = protocolType.get(settings.format)
+      for (const section of new Set(protocolType.values())) {
+        const expected = section === protocol ||
+          (protocol === 'correlation' && ((section === 'tls' && settings.bundle.files.some(file => file.format === 'ssl')) ||
+                                        (section === 'certificates' && settings.bundle.files.some(file => file.format === 'x509'))))
+        if (Boolean(report[section]) !== expected) {
+          throw new RequestError(422, 'The engine did not produce the requested investigation type.')
+        }
       }
       job.dns = report.dns
+      job.http = report.http
+      job.tls = report.tls
+      job.certificates = report.certificates
+      job.correlation = report.correlation
+      if (settings.bundle) {
+        const manifest = report.correlation.manifest
+        if (manifest.length !== captures.length || new Set(evidence.map(source => source.snapshot.id)).size !== captures.length ||
+            manifest.some((item, i) => {
+              const expected = settings.bundle.files[i]
+              return item.source !== i || item.filename !== expected.path || item.original_filename !== expected.filename ||
+                evidence[i].filename !== expected.path ||
+                item.sensor !== expected.sensor || item.capture !== expected.capture || item.format !== expected.format
+            })) throw new RequestError(422, 'The engine manifest did not match the uploaded source identities.')
+      }
       job.summary = summarize(report)
       if (Buffer.byteLength(JSON.stringify(job.summary)) > MAX_RESULT_RESPONSE_BYTES) {
         throw new RequestError(422, 'The report summary exceeds the dashboard response limit. Run the CLI directly for this dataset.')
@@ -265,7 +305,7 @@ export function createInvestigationService({
       }
       return send(response, 200, history.list(search))
     }
-    const route = /^\/api\/history\/([^/]+)(?:\/(summary|alerts|geojson|report|dns))?$/.exec(url.pathname)
+    const route = /^\/api\/history\/([^/]+)(?:\/(summary|alerts|geojson|report|dns|http|correlation|tls))?$/.exec(url.pathname)
     if (!route || !historyIdPattern.test(route[1])) throw new RequestError(404, 'Unknown investigation ID.')
     const [, id, resource] = route
     if (resource && request.method === 'GET') {
@@ -274,7 +314,8 @@ export function createInvestigationService({
         reportBytes: saved.reportBytes,
         geojson: saved.geojson,
         alerts: saved.report.port_scan_alerts,
-        dns: saved.report.dns,
+        dns: saved.report.dns, http: saved.report.http, correlation: saved.report.correlation,
+        tls: saved.report.tls, certificates: saved.report.certificates,
         summary: resource === 'summary' ? summarize(saved.report) : undefined,
       })
     }
@@ -315,20 +356,43 @@ export function createInvestigationService({
     if (url.pathname === '/api/history' || url.pathname.startsWith('/api/history/')) {
       return historyRoute(request, response, url)
     }
-    if (url.pathname === '/api/investigations' && request.method === 'POST') {
-      const settings = readSettings(url)
+    if (['/api/investigations', '/api/investigations/correlate'].includes(url.pathname) && request.method === 'POST') {
+      const correlation = url.pathname.endsWith('/correlate')
+      let settings
+      if (correlation) {
+        const params = url.searchParams
+        const required = ['manifest', 'window', 'threshold']
+        const window = integer(params.get('window'), 2147483647)
+        const threshold = integer(params.get('threshold'), 65536)
+        if (!window || !threshold || [...params].length !== required.length || required.some(key => params.getAll(key).length !== 1)) {
+          throw new RequestError(400, 'Supply the source manifest, window, and port threshold once.')
+        }
+        settings = { format: 'correlation', bundle: readSourceManifest(params.get('manifest'), maxBytes, maxBundleBytes), window, threshold }
+      } else {
+        settings = readSettings(url)
+      }
       if (request.headers['content-type'] !== 'application/octet-stream' || request.headers['content-encoding']) {
         throw new RequestError(415, 'Send the original file as an uncompressed binary upload.')
       }
       const declared = Number(request.headers['content-length'])
-      if (declared > maxBytes) throw new RequestError(413, 'Evidence exceeds the upload limit.')
+      if (declared > (correlation ? maxBundleBytes : maxBytes)) throw new RequestError(413, 'Evidence exceeds the upload limit.')
+      if (correlation && request.headers['content-length'] && declared !== settings.bundle.size) {
+        throw new RequestError(400, 'Content length does not match the source manifest.')
+      }
       if (working) throw new RequestError(409, 'Another investigation is running. Try again when it finishes.')
       working = true
       const job = { id: randomUUID(), status: 'running', createdAt: new Date().toISOString() }
       try {
         job.directory = await mkdtemp(join(tmpdir(), 'graph-dashboard-'))
         await mkdir(join(job.directory, 'input'), { mode: 0o700 })
-        const uploaded = await receive(request, response, join(job.directory, 'input', settings.filename), maxBytes, uploadTimeoutMs)
+        let uploaded
+        if (correlation) {
+          const timer = uploadDeadline(request, response, uploadTimeoutMs)
+          try { uploaded = await receiveBundle(request, job.directory, settings.bundle.files) }
+          finally { clearTimeout(timer) }
+        } else {
+          uploaded = await receive(request, response, join(job.directory, 'input', settings.filename), maxBytes, uploadTimeoutMs)
+        }
         if (closed) throw new RequestError(503, 'The local service is shutting down.')
         while (jobs.size >= RETAINED_JOBS) {
           const [id, oldest] = jobs.entries().next().value
@@ -344,7 +408,7 @@ export function createInvestigationService({
       }
       return
     }
-    const match = /^\/api\/investigations\/([a-f0-9-]{36})(?:\/(summary|alerts|geojson|report|dns))?$/.exec(url.pathname)
+    const match = /^\/api\/investigations\/([a-f0-9-]{36})(?:\/(summary|alerts|geojson|report|dns|http|correlation|tls))?$/.exec(url.pathname)
     if (request.method !== 'GET' || !match) throw new RequestError(404, 'Unknown investigation endpoint.')
     const [, id, resource] = match
     const job = jobs.get(id)
@@ -352,7 +416,7 @@ export function createInvestigationService({
     if (!resource) return send(response, 200, { id, status: job.status, error: job.error })
     if (job.status !== 'complete') throw new RequestError(409, job.error || 'The investigation is still running.')
     return serveReport(response, url, resource, {
-      summary: job.summary, alerts: job.alerts, geojson: unknownGeography, dns: job.dns,
+      summary: job.summary, alerts: job.alerts, geojson: unknownGeography, dns: job.dns, http: job.http, correlation: job.correlation, tls: job.tls, certificates: job.certificates,
       path: join(job.directory, 'report.json'),
     })
   }
@@ -363,7 +427,7 @@ export function createInvestigationService({
       route(request, response).catch(error => {
         if (response.headersSent || response.destroyed) return
         if (!request.complete) response.setHeader('Connection', 'close')
-        if (error instanceof RequestError || error instanceof HistoryError) send(response, error.status, { error: error.message })
+        if (error instanceof RequestError || error instanceof HistoryError || error instanceof CorrelationUploadError) send(response, error.status, { error: error.message })
         else send(response, 500, { error: 'The local investigation service could not complete the request.' })
       })
     },

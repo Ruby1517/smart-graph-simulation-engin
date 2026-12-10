@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { loadDns, type DnsPage } from './investigationApi'
+import { Pagination } from './Pagination'
 
 const ruleNames: Record<string, string> = {
   high_query_rate: 'High query rate',
@@ -64,17 +65,6 @@ export function DnsResults({ data, source, offset, findingOffset, onPage, onFind
       <Pagination label="findings" start={findingOffset} count={data.findings.length} total={data.finding_total} onPage={onFindingPage} />
     </section>
   </>
-}
-
-function Pagination({ label, start, count, total, onPage }: {
-  label: string; start: number; count: number; total: number; onPage: (offset: number) => void
-}) {
-  if (total <= 20) return null
-  return <div className="report-footer">
-    <button className="button" disabled={start === 0} onClick={() => onPage(Math.max(0, start - 20))}>Previous {label}</button>
-    <span>{start + 1}–{start + count} of {total}</span>
-    <button className="button" disabled={start + count >= total} onClick={() => onPage(start + count)}>Next {label}</button>
-  </div>
 }
 
 export function DnsInvestigation({ job, archived, source }: { job: string; archived: boolean; source?: string }) {

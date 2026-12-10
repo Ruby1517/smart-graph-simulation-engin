@@ -3,6 +3,7 @@
 
 #include "Timestamp.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <cstdint>
@@ -26,4 +27,6 @@ struct NetworkConnection {
 
     // Readers set this during validation. Programmatic records may leave it unset.
     std::optional<UtcInstant> timestampUtc = std::nullopt;
+    std::string zeekUid{};
+    std::size_t sourceLine = 0;
 };

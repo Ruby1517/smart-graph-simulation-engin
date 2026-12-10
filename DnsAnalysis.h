@@ -4,6 +4,8 @@
 
 #include <cstddef>
 #include <map>
+#include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -14,6 +16,10 @@ struct DnsObservation {
     UtcInstant time;
     std::string timestamp, source, resolver, query, domain, type, response;
     std::vector<std::string> answers, ttls;
+    std::string uid{};
+    std::optional<unsigned> sourcePort, resolverPort;
+    std::string transport{};
+    std::optional<UtcInstant> responseDelay;
 };
 
 struct DnsSettings {
@@ -43,5 +49,6 @@ struct DnsAnalysis {
     std::map<std::string, std::size_t> hosts, responses, domains, types;
 };
 
-std::vector<DnsObservation> readDnsSnapshot(const EvidenceSnapshot& snapshot);
+std::vector<DnsObservation> readDnsSnapshot(const EvidenceSnapshot& snapshot,
+    std::size_t maximumRecords = std::numeric_limits<std::size_t>::max());
 DnsAnalysis analyzeDns(std::vector<DnsObservation> observations, DnsSettings settings = {});
